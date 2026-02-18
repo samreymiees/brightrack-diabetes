@@ -1,0 +1,135 @@
+diabetes-ai/
+│
+├── server.js
+├── package.json
+├── entries.json
+└── public/
+    ├── index.html
+    ├── style.css
+    └── script.js
+
+const express = require("express");
+const fs = require("fs");
+const bodyParser = require("body-parser");
+const cors = require("cors");
+
+const app = express();
+app.use(cors());
+app.use(bodyParser.json());
+app.use(express.static("public"));
+
+const PORT = 3000;
+
+// Basic burnout analysis logic
+function analyzeBurnout(entry) {
+    let score = 0;
+    const text = entry.journal.toLowerCase();
+
+    const burnoutKeywords = [
+        "tired", "exhausted", "overwhelmed",
+        "sick of", "frustrated", "burnt out",
+        "can't deal", "hate managing"
+    ];
+
+    burnoutKeywords.forEach(word => {
+        if (text.includes(word)) score += 2;
+    });
+
+    score += (10 - entry.mood);
+    score += (10 - entry.energy);
+    score += (10 - entry.control);
+
+    if (score >= 20) return "high";
+    if (score >= 12) return "moderate";
+    return "low";
+}
+
+app.post("/log", (req, res) => {
+    const entry = req.body;
+
+    const burnoutLevel = analyzeBurnout(entry);
+
+    const feedback = {
+        level: burnoutLevel,
+        message:
+            burnoutLevel === "high"
+                ? "You may be experiencing signs of diabetes burnout. It might help to talk to a healthcare provider or a trusted adult. Try simplifying one small part of your routine."
+                : burnoutLevel === "moderate"
+                ? "You may be feeling some emotional strain. Consider taking small breaks and reaching out for support."
+                : "You seem to be managing fairly well today. Keep tracking and be kind to yourself."
+    };
+
+    // Save entry
+    const data = JSON.parse(fs.readFileSync("entries.json"));
+    data.push({ ...entry, burnoutLevel });
+    fs.writeFileSync("entries.json", JSON.stringify(data, null, 2));
+
+    res.json(feedback);
+});
+
+app.listen(PORT, () => {
+    console.log(`Server running on http://localhost:${PORT}`);
+});
+
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Diabetes Burnout AI</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <h1>Daily Diabetes Check-In</h1>
+
+    <form id="logForm">
+        <label>Mood (1-10)</label>
+        <input type="number" min="1" max="10" id="mood" required>
+
+        <label>Energy (1-10)</label>
+        <input type="number" min="1" max="10" id="energy" required>
+
+        <label>Blood Sugar Control (1-10)</label>
+        <input type="number" min="1" max="10" id="control" required>
+
+        <label>How did diabetes affect your day?</label>
+        <textarea id="journal" required></textarea>
+
+        <button type="submit">Analyze</button>
+    </form>
+
+    <div id="result"></div>
+
+    <script src="script.js"></script>
+</body>
+</html>
+
+document.getElementById("logForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+
+    const entry = {
+        mood: parseInt(document.getElementById("mood").value),
+        energy: parseInt(document.getElementById("energy").value),
+        control: parseInt(document.getElementById("control").value),
+        journal: document.getElementById("journal").value
+    };
+
+    const response = await fetch("/log", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(entry)
+    });
+
+    const data = await response.json();
+
+    document.getElementById("result").innerHTML = `
+        <h2>Burnout Risk: ${data.level.toUpperCase()}</h2>
+        <p>${data.message}</p>
+    `;
+});
+
+
+<p class="disclaimer">
+This tool does not provide medical advice.
+If you are struggling with diabetes management or mental health,
+please consult a healthcare professional.
+</p>
